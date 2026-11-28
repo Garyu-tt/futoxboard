@@ -1,0 +1,44 @@
+name: Linux core probe
+on:
+  pull_request:
+    paths:
+      - 'native/**'
+      - 'linux/**'
+      - '.github/workflows/linux-core-probe.yml'
+  push:
+    branches: ['port/linux-r01']
+    paths:
+      - 'native/**'
+      - 'linux/**'
+      - '.github/workflows/linux-core-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Configure host static library
+        run: |
+          uname -m
+          cmake --version
+          cmake -S native/jni -B build/linux-core -DEXT_BUILD=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build core
+        run: cmake --build build/linux-core --target jni_latinime_common_static --parallel 2
+      - name: Confirm archive
+        run: |
+          test -s build/linux-core/libjni_latinime_common_static.a
+          file build/linux-core/libjni_latinime_common_static.a
+          ar t build/linux-core/libjni_latinime_common_static.a | wc -l
