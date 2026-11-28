@@ -42,6 +42,10 @@ public:
         knownType_ = false;
         sensitive_ = true;
     }
+    void invalidate() {
+        serial_.reset();
+        advance(revision_);
+    }
     void reset() {
         serial_.reset();
         knownType_ = false;
