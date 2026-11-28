@@ -1,0 +1,124 @@
+name: Linux core probe
+on:
+  pull_request:
+    paths:
+      - 'native/**'
+      - 'linux/**'
+      - '.github/workflows/linux-core-probe.yml'
+  push:
+    branches: ['port/linux-r01']
+    paths:
+      - 'native/**'
+      - 'linux/**'
+      - '.github/workflows/linux-core-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Configure host static library
+        run: |
+          uname -m
+          cmake --version
+          cmake -S native/jni -B build/linux-core -DEXT_BUILD=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build core
+        run: cmake --build build/linux-core --target jni_latinime_common_static --parallel 2
+      - name: Confirm archive
+        run: |
+          test -s build/linux-core/libjni_latinime_common_static.a
+          file build/linux-core/libjni_latinime_common_static.a
+          ar t build/linux-core/libjni_latinime_common_static.a | wc -l
+      - name: Link and execute native dictionary probe
+        run: |
+          c++ -std=c++17 -I native/jni -I native/jni/src \
+            -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
+            linux/core_smoke.cpp build/linux-core/libjni_latinime_common_static.a \
+            -pthread -ldl -lm -o build/linux-core/core_smoke
+          ldd build/linux-core/core_smoke
+          if ldd build/linux-core/core_smoke | grep -E 'libjvm|libandroid|liblog\.so'; then exit 1; fi
+          build/linux-core/core_smoke
+      - name: Link C consumer and test native engine ABI
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -c linux/engine_test.c -o build/linux-core/engine_test.o
+          c++ -std=c++17 -I native/jni -I native/jni/src \
+            -I "$JAVA_HOME/include" -I "$JAVA_HOME/include/linux" \
+            linux/engine.cpp build/linux-core/engine_test.o \
+            build/linux-core/libjni_latinime_common_static.a \
+            -pthread -ldl -lm -o build/linux-core/engine_test
+          ldd build/linux-core/engine_test
+          if ldd build/linux-core/engine_test | grep -E 'libjvm|libandroid|liblog\.so'; then exit 1; fi
+          build/linux-core/engine_test
+      - name: Test Wayland input-method session gate
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror linux/wayland/session_test.cpp -o build/linux-core/session_test
+          build/linux-core/session_test
+      - name: Install Qt host test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev qt6-declarative-dev qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml-workerscript
+      - name: Build and test isolated Qt input session
+        run: |
+          cmake -S linux/qt -B build/linux-qt -DCMAKE_BUILD_TYPE=Release -DFXB_CORE_ARCHIVE="$PWD/build/linux-core/libjni_latinime_common_static.a"
+          cmake --build build/linux-qt --parallel 2
+          ctest --test-dir build/linux-qt --output-on-failure -V
+      - name: Build generated Wayland protocol client and validate inputs
+        run: |
+          sudo apt-get install -y --no-install-recommends libwayland-dev wayland-protocols pkg-config
+          xml="$(pkg-config --variable=pkgdatadir wayland-protocols)/unstable/input-method/input-method-unstable-v1.xml"
+          wayland-scanner client-header "$xml" build/linux-core/input-method-client.h
+          wayland-scanner private-code "$xml" build/linux-core/input-method-protocol.c
+          cc -c build/linux-core/input-method-protocol.c -o build/linux-core/input-method-protocol.o $(pkg-config --cflags wayland-client)
+          c++ -std=c++17 -Wall -Wextra -Werror -I build/linux-core linux/wayland/client_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs wayland-client) -o build/linux-core/client_test
+          build/linux-core/client_test
+      - name: Import pinned upstream layouts
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-yaml
+          git -c protocol.file.allow=never submodule update --init --depth 1 -- java/assets/layouts
+          git submodule status -- java/assets/layouts
+          /usr/bin/python3 linux/layouts/import_layouts.py java/assets/layouts > build/linux-core/layouts.json
+          /usr/bin/python3 -c 'import json; d=json.load(open("build/linux-core/layouts.json")); assert set(d["layouts"])=={"en_US","ru","uk","lt"}; print({k:v["id"] for k,v in d["layouts"].items()})'
+      - name: Render imported layouts in isolated Qt preview
+        run: |
+          /usr/bin/python3 linux/layouts/project_preview.py build/linux-core/layouts.json > build/linux-core/preview.json
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 20s build/linux-qt/fxb-qt-probe --layout-preview build/linux-core/preview.json --self-test
+      - name: Exercise real Wayland wire protocol in isolated server
+        run: |
+          xml="$(pkg-config --variable=pkgdatadir wayland-protocols)/unstable/input-method/input-method-unstable-v1.xml"
+          wayland-scanner server-header "$xml" build/linux-core/input-method-server.h
+          c++ -std=c++17 -Wall -Wextra -Werror -I build/linux-core linux/wayland/wire_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs wayland-client wayland-server) -pthread -o build/linux-core/wire_test
+          timeout 15s build/linux-core/wire_test
+      - name: Test original layouts in native panel raster
+        run: |
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror linux/wayland/raster_test.cpp $(pkg-config --cflags --libs Qt6Gui) -o build/linux-core/raster_test
+          QT_QPA_PLATFORM=offscreen timeout 15s build/linux-core/raster_test build/linux-core/preview.json
+      - name: Test shared memory panel and compositor release
+        run: |
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror -I build/linux-core linux/wayland/shm_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs Qt6Gui wayland-client wayland-server) -pthread -o build/linux-core/shm_test
+          timeout 15s build/linux-core/shm_test
+      - name: Test panel touch gesture cancellation
+        run: |
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror -I build/linux-core linux/wayland/touch_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs Qt6Gui wayland-client) -o build/linux-core/touch_test
+          QT_QPA_PLATFORM=offscreen timeout 15s build/linux-core/touch_test build/linux-core/preview.json
+      - name: Build unified native IME and verify fail-closed startup
+        run: |
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror -I build/linux-core linux/wayland/ime_main.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs Qt6Gui wayland-client) -o build/linux-core/futoxboard-ime
+          set +e
+          env -u WAYLAND_SOCKET timeout 15s build/linux-core/futoxboard-ime build/linux-core/preview.json uk
+          code=$?
+          set -e
+          test "$code" -eq 3
+          echo "Unified native IME build and missing socket rejection PASS"

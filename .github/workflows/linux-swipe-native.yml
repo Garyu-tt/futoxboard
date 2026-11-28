@@ -1,0 +1,79 @@
+name: FUTO Swipe native C++ probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/linux-swipe-native.yml'
+permissions:
+  contents: read
+jobs:
+  decoder:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve original source revision for research
+        run: |
+          url=https://gitlab.futo.org/keyboard/swipe-library.git
+          revision=e8ade0e03bc18e9609e1f56afbd4394049185a99
+          test "${#revision}" -eq 40
+          git init build/swipe-upstream
+          git -C build/swipe-upstream remote add origin "$url"
+          git -C build/swipe-upstream -c protocol.file.allow=never fetch --depth=1 origin "$revision"
+          git -C build/swipe-upstream checkout --detach FETCH_HEAD
+          test "$(git -C build/swipe-upstream rev-parse HEAD)" = "$revision"
+          printf 'FUTO source revision: %s\n' "$revision"
+          git -C build/swipe-upstream submodule status
+          ls build/swipe-upstream
+      - name: Install host compiler dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3-venv
+      - name: Build upstream decoder without inference dependencies
+        working-directory: build/swipe-upstream
+        run: |
+          make host-no-et JOBS=2
+          test -s build/libswipe_decoder.a
+          file build/libswipe_decoder.a
+          # Inspect the actual assertion output, not only the upstream exit code.
+          status=0
+          for name in test_beam_search test_vocab_hash test_beam_search_pruning; do
+            if ! timeout 60s "build/$name" > "$name.log" 2>&1; then status=1; fi
+            cat "$name.log"
+            if grep -E '(^|[[:space:]])FAIL([[:space:]:!]|$)' "$name.log"; then status=1; fi
+            if ! grep -E 'PASS|tests passed' "$name.log"; then status=1; fi
+          done
+          echo "Upstream assertion audit status: $status"
+          exit "$status"
+      - name: Record exact ExecuTorch dependency pins
+        if: always()
+        working-directory: build/swipe-upstream
+        run: |
+          test "$(git rev-parse HEAD:third_party/executorch)" = 0b0e2c5cdd67c8b4396a46ea1d1aa72ffb0128d7
+          git ls-tree HEAD third_party/executorch
+          git submodule status
+          git rev-parse HEAD
+      - name: Inspect failing assertions and native build contract
+        if: always()
+        working-directory: build/swipe-upstream
+        run: |
+          test "$(git rev-parse HEAD)" = e8ade0e03bc18e9609e1f56afbd4394049185a99
+          git ls-tree HEAD tests/test_beam_search.cpp src/beam_search.cpp src/resampler.cpp Makefile CMakeLists.txt
+          echo "Test harness and failing fixtures"
+          sed -n '1,105p;145,240p;310,365p' tests/test_beam_search.cpp
+          tail -n 100 tests/test_beam_search.cpp
+          echo "Beam width and score contract"
+          grep -n -E -C 8 'exceeds maximum|MAX_BEAM|freq_bonus|freq_weight' src/beam_search.cpp || true
+          echo "Temporal resampling"
+          grep -n -E -C 12 '60hz|60Hz|60\.0|16\.666' src/resampler.cpp || true
+          echo "Native runtime targets"
+          grep -n -E -C 6 'host:|host-no-et:|executorch|EXECUTORCH' Makefile | head -n 200 || true
