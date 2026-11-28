@@ -14,6 +14,8 @@ class Connection {
     wl_compositor *compositor_=nullptr;
     zwp_input_panel_v1 *inputPanel_=nullptr;
     wl_output *output_=nullptr;
+    wl_shm *shm_=nullptr;
+    uint32_t shmName_=0;
     std::unique_ptr<Client> client_;
     std::unique_ptr<Panel> panel_;
     uint32_t methodName_=0, panelName_=0, compositorName_=0, outputName_=0;
@@ -37,6 +39,10 @@ class Connection {
                 s.compositor_=static_cast<wl_compositor*>(wl_registry_bind(r,name,&wl_compositor_interface,1));
                 s.compositorName_=name;
                 if(!s.compositor_) s.failed_=true;
+            } else if(!s.shm_ && std::strcmp(iface,"wl_shm")==0) {
+                s.shm_=static_cast<wl_shm*>(wl_registry_bind(r,name,&wl_shm_interface,1));
+                s.shmName_=name;
+                if(!s.shm_ || wl_shm_add_listener(s.shm_,&shmListener_,&s)!=0) s.failed_=true;
             } else if(!s.output_ && std::strcmp(iface,"wl_output")==0) {
                 s.output_=static_cast<wl_output*>(wl_registry_bind(r,name,&wl_output_interface,1));
                 s.outputName_=name;
@@ -44,6 +50,8 @@ class Connection {
             }
         } catch (...) {s.failed_=true;}
     }
+    static void format(void*,wl_shm*,uint32_t) {}
+    inline static const wl_shm_listener shmListener_{format};
     static void geometry(void*,wl_output*,int32_t,int32_t,int32_t,int32_t,int32_t,const char*,const char*,int32_t) {}
     static void mode(void*,wl_output*,uint32_t,int32_t,int32_t,int32_t) {}
     static void done(void*,wl_output*) {}
@@ -54,7 +62,7 @@ class Connection {
     static void removed(void *data,wl_registry*,uint32_t name) {
         auto &s=*static_cast<Connection*>(data);
         if(name==s.methodName_ || name==s.panelName_ ||
-           name==s.compositorName_ || name==s.outputName_) s.failed_=true;
+           name==s.compositorName_ || name==s.outputName_ || name==s.shmName_) s.failed_=true;
     }
     inline static const wl_registry_listener listener_{global,removed};
 public:
@@ -63,6 +71,7 @@ public:
     Connection& operator=(const Connection&)=delete;
     ~Connection() {
         panel_.reset();client_.reset();
+        if(shm_) wl_shm_destroy(shm_);
         if(output_) wl_output_destroy(output_);
         if(inputPanel_) zwp_input_panel_v1_destroy(inputPanel_);
         if(compositor_) wl_compositor_destroy(compositor_);
@@ -94,6 +103,9 @@ public:
         if(!panel_->ready()) {panel_.reset();return false;}
         return true;
     }
+    // Borrowed proxies; callers must destroy frame buffers before Connection.
+    wl_shm *sharedMemory() const {return ready()?shm_:nullptr;}
+    Panel *panel() const {return ready()?panel_.get():nullptr;}
     std::optional<InputTicket> ticket() const {return ready()?client_->ticket():std::nullopt;}
     bool commit(const InputTicket &t,std::string_view text,bool candidate=false) {
         return ready() && client_->commit(t,text,candidate);
