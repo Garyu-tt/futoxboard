@@ -1,5 +1,6 @@
 // FutoXBoard non-commercial Linux research port. See LICENSE.md.
 #include "client.h"
+#include "panel.h"
 #include <cstdio>
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x); return 1; } } while(0)
 int main() {
@@ -26,6 +27,8 @@ int main() {
     fxb::Client unavailable(nullptr);
     CHECK(!unavailable.ready() && !unavailable.ticket());
     CHECK(!unavailable.commit(*t,"hello"));
+    fxb::Panel panel(nullptr,nullptr,nullptr);
+    CHECK(!panel.ready() && !panel.present(nullptr,360,240) && !panel.hide());
     std::puts("Wayland client build and validation PASS (no compositor)");
     return 0;
 }
