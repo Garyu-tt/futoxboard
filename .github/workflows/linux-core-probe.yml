@@ -75,3 +75,12 @@ jobs:
           cmake -S linux/qt -B build/linux-qt -DCMAKE_BUILD_TYPE=Release -DFXB_CORE_ARCHIVE="$PWD/build/linux-core/libjni_latinime_common_static.a"
           cmake --build build/linux-qt --parallel 2
           ctest --test-dir build/linux-qt --output-on-failure -V
+      - name: Build generated Wayland protocol client and validate inputs
+        run: |
+          sudo apt-get install -y --no-install-recommends libwayland-dev wayland-protocols pkg-config
+          xml="$(pkg-config --variable=pkgdatadir wayland-protocols)/unstable/input-method/input-method-unstable-v1.xml"
+          wayland-scanner client-header "$xml" build/linux-core/input-method-client.h
+          wayland-scanner private-code "$xml" build/linux-core/input-method-protocol.c
+          cc -c build/linux-core/input-method-protocol.c -o build/linux-core/input-method-protocol.o $(pkg-config --cflags wayland-client)
+          c++ -std=c++17 -Wall -Wextra -Werror -I build/linux-core linux/wayland/client_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs wayland-client) -o build/linux-core/client_test
+          build/linux-core/client_test
