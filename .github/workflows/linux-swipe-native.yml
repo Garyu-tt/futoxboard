@@ -1,0 +1,55 @@
+name: FUTO Swipe native C++ probe
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/linux-swipe-native.yml'
+permissions:
+  contents: read
+jobs:
+  decoder:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Resolve original source revision for research
+        run: |
+          url=https://gitlab.futo.org/keyboard/swipe-library.git
+          revision="$(git ls-remote "$url" refs/heads/master | cut -f1)"
+          test "${#revision}" -eq 40
+          git init build/swipe-upstream
+          git -C build/swipe-upstream remote add origin "$url"
+          git -C build/swipe-upstream -c protocol.file.allow=never fetch --depth=1 origin "$revision"
+          git -C build/swipe-upstream checkout --detach FETCH_HEAD
+          test "$(git -C build/swipe-upstream rev-parse HEAD)" = "$revision"
+          printf 'FUTO source revision: %s\n' "$revision"
+          git -C build/swipe-upstream submodule status
+          ls build/swipe-upstream
+      - name: Install host compiler dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3-venv
+      - name: Build upstream decoder without inference dependencies
+        working-directory: build/swipe-upstream
+        run: |
+          make host-no-et JOBS=2
+          test -s build/libswipe_decoder.a
+          file build/libswipe_decoder.a
+          timeout 60s build/test_beam_search
+          timeout 60s build/test_vocab_hash
+          echo "Original FUTO native decoder tests PASS (no inference)"
+      - name: Record exact ExecuTorch dependency pins
+        working-directory: build/swipe-upstream
+        run: |
+          git ls-tree HEAD third_party/executorch
+          git submodule status
+          git rev-parse HEAD
