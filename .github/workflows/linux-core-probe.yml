@@ -113,3 +113,12 @@ jobs:
         run: |
           c++ -std=c++17 -fPIC -Wall -Wextra -Werror -I build/linux-core linux/wayland/touch_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs Qt6Gui wayland-client) -o build/linux-core/touch_test
           QT_QPA_PLATFORM=offscreen timeout 15s build/linux-core/touch_test build/linux-core/preview.json
+      - name: Build unified native IME and verify fail-closed startup
+        run: |
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror -I build/linux-core linux/wayland/ime_main.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs Qt6Gui wayland-client) -o build/linux-core/futoxboard-ime
+          set +e
+          env -u WAYLAND_SOCKET timeout 15s build/linux-core/futoxboard-ime build/linux-core/preview.json uk
+          code=$?
+          set -e
+          test "$code" -eq 3
+          echo "Unified native IME build and missing socket rejection PASS"
