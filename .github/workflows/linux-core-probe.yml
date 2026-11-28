@@ -90,4 +90,8 @@ jobs:
           git -c protocol.file.allow=never submodule update --init --depth 1 -- java/assets/layouts
           git submodule status -- java/assets/layouts
           /usr/bin/python3 linux/layouts/import_layouts.py java/assets/layouts > build/linux-core/layouts.json
-          /usr/bin/python3 -c 'import json; d=json.load(open("build/linux-core/layouts.json")); assert set(d["layouts"])=={"en_US","ru","uk"}; print({k:v["id"] for k,v in d["layouts"].items()})'
+          /usr/bin/python3 -c 'import json; d=json.load(open("build/linux-core/layouts.json")); assert set(d["layouts"])=={"en_US","ru","uk","lt"}; print({k:v["id"] for k,v in d["layouts"].items()})'
+      - name: Render imported layouts in isolated Qt preview
+        run: |
+          /usr/bin/python3 linux/layouts/project_preview.py build/linux-core/layouts.json > build/linux-core/preview.json
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 20s build/linux-qt/fxb-qt-probe --layout-preview build/linux-core/preview.json --self-test
