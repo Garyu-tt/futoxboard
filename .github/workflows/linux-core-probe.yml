@@ -62,6 +62,10 @@ jobs:
           ldd build/linux-core/engine_test
           if ldd build/linux-core/engine_test | grep -E 'libjvm|libandroid|liblog\.so'; then exit 1; fi
           build/linux-core/engine_test
+      - name: Test Wayland input-method session gate
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror linux/wayland/session_test.cpp -o build/linux-core/session_test
+          build/linux-core/session_test
       - name: Install Qt host test dependencies
         run: |
           sudo apt-get update
