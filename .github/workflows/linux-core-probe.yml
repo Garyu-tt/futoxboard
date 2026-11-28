@@ -95,3 +95,9 @@ jobs:
         run: |
           /usr/bin/python3 linux/layouts/project_preview.py build/linux-core/layouts.json > build/linux-core/preview.json
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 20s build/linux-qt/fxb-qt-probe --layout-preview build/linux-core/preview.json --self-test
+      - name: Exercise real Wayland wire protocol in isolated server
+        run: |
+          xml="$(pkg-config --variable=pkgdatadir wayland-protocols)/unstable/input-method/input-method-unstable-v1.xml"
+          wayland-scanner server-header "$xml" build/linux-core/input-method-server.h
+          c++ -std=c++17 -Wall -Wextra -Werror -I build/linux-core linux/wayland/wire_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs wayland-client wayland-server) -pthread -o build/linux-core/wire_test
+          timeout 15s build/linux-core/wire_test
