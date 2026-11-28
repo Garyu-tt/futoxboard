@@ -11,6 +11,10 @@ jobs:
   encoder:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,13 +23,19 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install original runtime
-        run: python -m pip install 'executorch==1.2.0' huggingface_hub
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple 'executorch==1.2.0' huggingface_hub
+          python -m pip check
+          python -c 'import torch; import importlib.metadata as m; print("torch",torch.__version__,"executorch",m.version("executorch")); assert torch.version.cuda is None'
       - name: Retrieve original pinned encoder
         run: |
           revision="$(git ls-tree HEAD java/assets/futo-swipe | awk '{print $3}')"
           test "${#revision}" -eq 40
           export FXB_MODEL_REVISION="$revision"
-          python -c 'import os; from huggingface_hub import hf_hub_download; print(hf_hub_download("futo-org/futo-swipe", "honorable_sturgeon/model_fp32.pte", revision=os.environ["FXB_MODEL_REVISION"], local_dir="build/swipe-model"))'
+          python -c 'import os; from huggingface_hub import hf_hub_download; [hf_hub_download("futo-org/futo-swipe", p, revision=os.environ["FXB_MODEL_REVISION"], local_dir="build/swipe-model", token=False) for p in ("honorable_sturgeon/model_fp32.pte","honorable_sturgeon/metadata.json","LICENSE.md")]'
+          python linux/swipe/probe.py build/swipe-model
           printf 'Model revision: %s\n' "$revision"
       - name: Execute neural encoder on CPU
-        run: python linux/swipe/encoder_probe.py build/swipe-model/honorable_sturgeon/model_fp32.pte
+        run: |
+          echo "Powered by FUTO Swipe technology"
+          timeout 60s python linux/swipe/encoder_probe.py build/swipe-model/honorable_sturgeon/model_fp32.pte
