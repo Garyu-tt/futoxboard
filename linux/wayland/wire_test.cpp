@@ -25,9 +25,12 @@ static void commit(wl_client*,wl_resource *r,uint32_t serial,const char *text) {
     f->correct=(serial==7 && std::strcmp(text,"привіт")==0);
     ++f->commits;
 }
-static const struct zwp_input_method_context_v1_interface context_impl{
-    destroy_context,commit,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr
-};
+static const auto context_impl=[] {
+    struct zwp_input_method_context_v1_interface impl{};
+    impl.destroy=destroy_context;
+    impl.commit_string=commit;
+    return impl;
+}();
 static void bind_method(wl_client *c,void *data,uint32_t version,uint32_t id) {
     auto *f=static_cast<Fixture*>(data);
     f->method=wl_resource_create(c,&zwp_input_method_v1_interface,version,id);
