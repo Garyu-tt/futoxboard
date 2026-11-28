@@ -101,3 +101,7 @@ jobs:
           wayland-scanner server-header "$xml" build/linux-core/input-method-server.h
           c++ -std=c++17 -Wall -Wextra -Werror -I build/linux-core linux/wayland/wire_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs wayland-client wayland-server) -pthread -o build/linux-core/wire_test
           timeout 15s build/linux-core/wire_test
+      - name: Test original layouts in native panel raster
+        run: |
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror linux/wayland/raster_test.cpp $(pkg-config --cflags --libs Qt6Gui) -o build/linux-core/raster_test
+          QT_QPA_PLATFORM=offscreen timeout 15s build/linux-core/raster_test build/linux-core/preview.json
