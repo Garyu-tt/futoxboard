@@ -5,6 +5,9 @@
 #include <QQmlContext>
 #include <QTextBoundaryFinder>
 #include <QVariant>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <memory>
 #include "../engine.h"
 
@@ -43,14 +46,29 @@ int main(int argc,char **argv) {
     if (!backend.initialized()) return 2;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("probeEngine",&backend);
-    engine.load(QUrl(QStringLiteral("qrc:/Probe.qml")));
+    const auto args = app.arguments();
+    const int preview = args.indexOf(QStringLiteral("--layout-preview"));
+    const bool layoutMode = preview >= 0;
+    if (layoutMode) {
+        if (preview + 1 >= args.size()) return 5;
+        QFile file(args.at(preview + 1));
+        if (!file.open(QIODevice::ReadOnly) || file.size() > 4*1024*1024) return 5;
+        QJsonParseError error;
+        const auto doc = QJsonDocument::fromJson(file.readAll(), &error);
+        if (error.error != QJsonParseError::NoError || !doc.isObject()) return 5;
+        const auto obj = doc.object();
+        for (const auto &lang : {"en_US","ru","uk","lt"})
+            if (!obj.value(QString::fromLatin1(lang)).isObject()) return 5;
+        engine.rootContext()->setContextProperty("previewLayouts",obj.toVariantMap());
+    }
+    engine.load(QUrl(layoutMode ? QStringLiteral("qrc:/LayoutPreview.qml") : QStringLiteral("qrc:/Probe.qml")));
     if (engine.rootObjects().isEmpty()) return 3;
     if (app.arguments().contains(QStringLiteral("--self-test"))) {
         QVariant result;
         if (!QMetaObject::invokeMethod(engine.rootObjects().first(),"runProbe",
                                        Q_RETURN_ARG(QVariant,result)) || !result.toBool())
             return 4;
-        qInfo("Qt input session smoke PASS");
+        qInfo("%s", layoutMode ? "Qt original layout preview PASS" : "Qt input session smoke PASS");
         return 0;
     }
     return app.exec();
