@@ -62,3 +62,18 @@ jobs:
           git ls-tree HEAD third_party/executorch
           git submodule status
           git rev-parse HEAD
+      - name: Inspect failing assertions and native build contract
+        if: always()
+        working-directory: build/swipe-upstream
+        run: |
+          test "$(git rev-parse HEAD)" = e8ade0e03bc18e9609e1f56afbd4394049185a99
+          git ls-tree HEAD tests/test_beam_search.cpp src/beam_search.cpp src/resampler.cpp Makefile CMakeLists.txt
+          echo "Test harness and failing fixtures"
+          sed -n '1,105p;145,240p;310,365p' tests/test_beam_search.cpp
+          tail -n 100 tests/test_beam_search.cpp
+          echo "Beam width and score contract"
+          grep -n -E -C 8 'exceeds maximum|MAX_BEAM|freq_bonus|freq_weight' src/beam_search.cpp || true
+          echo "Temporal resampling"
+          grep -n -E -C 12 '60hz|60Hz|60\.0|16\.666' src/resampler.cpp || true
+          echo "Native runtime targets"
+          grep -n -E -C 6 'host:|host-no-et:|executorch|EXECUTORCH' Makefile | head -n 200 || true
