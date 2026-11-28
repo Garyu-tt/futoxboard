@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import yaml
 
-LOCALES = ("en_US", "ru", "uk")
+LOCALES = ("en_US", "ru", "uk", "lt")
 MAX_BYTES = 256 * 1024
 
 def read_yaml(path):
