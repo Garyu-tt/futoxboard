@@ -109,3 +109,7 @@ jobs:
         run: |
           c++ -std=c++17 -fPIC -Wall -Wextra -Werror -I build/linux-core linux/wayland/shm_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs Qt6Gui wayland-client wayland-server) -pthread -o build/linux-core/shm_test
           timeout 15s build/linux-core/shm_test
+      - name: Test panel touch gesture cancellation
+        run: |
+          c++ -std=c++17 -fPIC -Wall -Wextra -Werror -I build/linux-core linux/wayland/touch_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs Qt6Gui wayland-client) -o build/linux-core/touch_test
+          QT_QPA_PLATFORM=offscreen timeout 15s build/linux-core/touch_test build/linux-core/preview.json
