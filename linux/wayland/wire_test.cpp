@@ -1,6 +1,6 @@
 // FutoXBoard non-commercial research port. See LICENSE.md.
 // Synthetic compositor fixture only; never connects to a desktop.
-#include "client.h"
+#include "key_dispatch.h"
 #include "input-method-server.h"
 #include <wayland-server-core.h>
 #include <sys/socket.h>
@@ -24,6 +24,8 @@ static void commit(wl_client*,wl_resource *r,uint32_t serial,const char *text) {
     auto *f=static_cast<Fixture*>(wl_resource_get_user_data(r));
     f->correct=(serial==7 && std::strcmp(text,"привіт")==0);
     ++f->commits;
+    zwp_input_method_context_v1_send_content_type(r,0x80,8);
+    zwp_input_method_context_v1_send_commit_state(r,8);
 }
 static const auto context_impl=[] {
     struct zwp_input_method_context_v1_interface impl{};
@@ -43,13 +45,6 @@ static void bind_method(wl_client *c,void *data,uint32_t version,uint32_t id) {
     zwp_input_method_context_v1_send_content_type(f->context,0,0);
     zwp_input_method_context_v1_send_commit_state(f->context,7);
 }
-struct Registry { zwp_input_method_v1 *method=nullptr; };
-static void global(void *data,wl_registry *r,uint32_t name,const char *iface,uint32_t version) {
-    auto *reg=static_cast<Registry*>(data);
-    if(std::strcmp(iface,"zwp_input_method_v1")==0 && version>=1)
-        reg->method=static_cast<zwp_input_method_v1*>(wl_registry_bind(r,name,&zwp_input_method_v1_interface,1));
-}
-static void removed(void*,wl_registry*,uint32_t) {}
 int main() {
     Fixture f;
     f.display=wl_display_create(); CHECK(f.display);
@@ -62,28 +57,30 @@ int main() {
             wl_display_flush_clients(f.display);
         }
     });
-    auto *display=wl_display_connect_to_fd(fd[1]);CHECK(display);
-    auto *registry=wl_display_get_registry(display);CHECK(registry);
-    Registry reg;
-    static const wl_registry_listener listener{global,removed};
-    CHECK(wl_registry_add_listener(registry,&listener,&reg)==0);
-    CHECK(wl_display_roundtrip(display)>=0);
-    CHECK(reg.method);
     {
-        fxb::Client client(reg.method);
-        CHECK(client.ready());
-        CHECK(wl_display_roundtrip(display)>=0);
-        const auto ticket=client.ticket();
-        CHECK(ticket && ticket->serial==7 && client.canPredict(*ticket));
-        CHECK(!client.commit(*ticket,""));
-        CHECK(client.commit(*ticket,"привіт"));
-        CHECK(!client.commit(*ticket,"stale"));
-        CHECK(wl_display_roundtrip(display)>=0);
+        fxb::Connection connection;
+        CHECK(connection.connectFd(fd[1]));
+        CHECK(!connection.createPanel()); // fixture deliberately offers no panel
+        const auto ticket=connection.ticket();
+        CHECK(ticket && ticket->serial==7 && connection.canPredict(*ticket));
+        fxb::KeyDispatch keys(connection);
+        CHECK(!keys.release("unpressed"));
+        CHECK(keys.press()); keys.cancel();
+        CHECK(!keys.release("cancelled"));
+        CHECK(keys.press() && !keys.release(""));
+        CHECK(keys.press() && keys.release("привіт"));
+        CHECK(!keys.release("duplicate"));
+        CHECK(!connection.commit(*ticket,"stale"));
+        CHECK(keys.press()); // captured before password context update
+        CHECK(connection.roundtrip());
         CHECK(f.commits.load()==1 && f.correct.load());
+        const auto secret=connection.ticket();
+        CHECK(secret && secret->serial==8 && !connection.canPredict(*secret));
+        CHECK(!keys.release("stale after state change"));
+        CHECK(keys.press() && !keys.release("candidate",true));
+        CHECK(connection.roundtrip());
+        CHECK(f.commits.load()==1);
     }
-    CHECK(wl_display_roundtrip(display)>=0);
-    wl_registry_destroy(registry);
-    wl_display_disconnect(display);
     f.stopped=true;server.join();
     wl_display_destroy_clients(f.display);
     wl_display_destroy(f.display);
