@@ -5,22 +5,53 @@ import QtQuick.Window
 
 Window {
     id: root
-    width: 410; height: 390; visible: true
+    width: 410; height: 460; visible: true
     title: "FutoXBoard • layout research"
     color: "#20242b"
     property string locale: "uk"
     property var current: previewLayouts[locale]
     property string localText: ""
+    property bool shifted: false
+    property var alternatives: []
     function selectLocale(value) {
         if (!previewLayouts[value]) return false
         locale = value
         localText = ""
+        shifted = false
+        alternatives = []
         return true
     }
+    function effectiveKey(key) {
+        if (!shifted || key.action) return key
+        if (key.shifted !== undefined) return key.shifted
+        if (!key.enabled || !key.text) return key
+        return {label: key.label.toUpperCase(), text: key.text.toUpperCase(),
+                action: "", enabled: true, more: key.more || []}
+    }
     function selectKey(key) {
-        if (!key.enabled || !key.text) return false
-        localText += key.text
+        if (!key.enabled) return false
+        alternatives = []
+        if (key.action === "$shift") {
+            shifted = !shifted
+            return true
+        }
+        if (key.action === "$delete") {
+            localText = localText.slice(0, probeEngine.previousBoundary(localText, localText.length))
+            return true
+        }
+        if (key.action === "$space") {
+            localText += " "
+            return true
+        }
+        let effective = effectiveKey(key)
+        if (!effective.enabled || !effective.text) return false
+        localText += effective.text
+        shifted = false
         return true
+    }
+    function openAlternatives(key) {
+        alternatives = (effectiveKey(key).more || []).filter(k => k.enabled && k.text)
+        return alternatives.length > 0
     }
     function runProbe() {
         for (let lang of ["en_US", "ru", "uk", "lt"]) {
@@ -36,7 +67,14 @@ Window {
             }
         }
         if (!yi || !selectKey(yi) || localText !== "ї") return false
-        return !selectKey({enabled:false,text:"blocked"}) && localText === "ї"
+        if (selectKey({enabled:false,text:"blocked"}) || localText !== "ї") return false
+        if (!openAlternatives(yi) || !selectKey(alternatives[0]) || localText !== "ї,") return false
+        selectKey({enabled:true,action:"$delete"})
+        if (localText !== "ї") return false
+        selectKey({enabled:true,action:"$space"})
+        selectKey({enabled:true,action:"$shift"})
+        if (!selectKey(yi) || localText !== "ї Ї" || shifted) return false
+        return true
     }
     Column {
         anchors.fill: parent; anchors.margins: 8; spacing: 6
@@ -71,13 +109,30 @@ Window {
                         width: (keyRow.width - (keyRow.modelData.keys.length - 1) * keyRow.spacing) / keyRow.modelData.keys.length
                         height: 46; radius: 5
                         color: modelData.enabled ? "#48576a" : "#30343b"
-                        Text { anchors.centerIn: parent; text: modelData.label; color: modelData.enabled ? "white" : "#9099a4"; font.pixelSize: 15 }
+                        Text { anchors.centerIn: parent; text: root.effectiveKey(modelData).label; color: modelData.enabled ? "white" : "#9099a4"; font.pixelSize: 15 }
                         Text { anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 2; text: modelData.more.length ? "·" : ""; color: "white" }
-                        MouseArea { anchors.fill: parent; enabled: modelData.enabled; onClicked: root.selectKey(modelData) }
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: modelData.enabled
+                            onClicked: root.selectKey(modelData)
+                            onPressAndHold: root.openAlternatives(modelData)
+                        }
                     }
                 }
             }
         }
-        Text { text: "Disabled: system actions, shift and long-press."; color: "#bbc3ce"; font.pixelSize: 11 }
+        Row {
+            spacing: 4
+            Repeater {
+                model: root.alternatives
+                Rectangle {
+                    required property var modelData
+                    width: 38; height: 36; radius: 5; color: "#53799e"
+                    Text { anchors.centerIn: parent; text: root.effectiveKey(modelData).label; color: "white" }
+                    MouseArea { anchors.fill: parent; onClicked: root.selectKey(modelData) }
+                }
+            }
+        }
+        Text { text: "Local preview: system actions and automatic moreKeys not implemented."; color: "#bbc3ce"; font.pixelSize: 10 }
     }
 }
