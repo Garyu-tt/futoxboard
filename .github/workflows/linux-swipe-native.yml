@@ -24,7 +24,7 @@ jobs:
       - name: Resolve original source revision for research
         run: |
           url=https://gitlab.futo.org/keyboard/swipe-library.git
-          revision="$(git ls-remote "$url" refs/heads/master | cut -f1)"
+          revision=e8ade0e03bc18e9609e1f56afbd4394049185a99
           test "${#revision}" -eq 40
           git init build/swipe-upstream
           git -C build/swipe-upstream remote add origin "$url"
@@ -44,12 +44,21 @@ jobs:
           make host-no-et JOBS=2
           test -s build/libswipe_decoder.a
           file build/libswipe_decoder.a
-          timeout 60s build/test_beam_search
-          timeout 60s build/test_vocab_hash
-          echo "Original FUTO native decoder tests PASS (no inference)"
+          # Inspect the actual assertion output, not only the upstream exit code.
+          status=0
+          for name in test_beam_search test_vocab_hash test_beam_search_pruning; do
+            if ! timeout 60s "build/$name" > "$name.log" 2>&1; then status=1; fi
+            cat "$name.log"
+            if grep -E '(^|[[:space:]])FAIL([[:space:]:!]|$)' "$name.log"; then status=1; fi
+            if ! grep -E 'PASS|tests passed' "$name.log"; then status=1; fi
+          done
+          echo "Upstream assertion audit status: $status"
+          exit "$status"
       - name: Record exact ExecuTorch dependency pins
+        if: always()
         working-directory: build/swipe-upstream
         run: |
+          test "$(git rev-parse HEAD:third_party/executorch)" = 0b0e2c5cdd67c8b4396a46ea1d1aa72ffb0128d7
           git ls-tree HEAD third_party/executorch
           git submodule status
           git rev-parse HEAD
