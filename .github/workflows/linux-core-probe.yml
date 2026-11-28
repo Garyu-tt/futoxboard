@@ -84,3 +84,10 @@ jobs:
           cc -c build/linux-core/input-method-protocol.c -o build/linux-core/input-method-protocol.o $(pkg-config --cflags wayland-client)
           c++ -std=c++17 -Wall -Wextra -Werror -I build/linux-core linux/wayland/client_test.cpp build/linux-core/input-method-protocol.o $(pkg-config --cflags --libs wayland-client) -o build/linux-core/client_test
           build/linux-core/client_test
+      - name: Import pinned upstream layouts
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-yaml
+          git -c protocol.file.allow=never submodule update --init --depth 1 -- java/assets/layouts
+          git submodule status -- java/assets/layouts
+          /usr/bin/python3 linux/layouts/import_layouts.py java/assets/layouts > build/linux-core/layouts.json
+          /usr/bin/python3 -c 'import json; d=json.load(open("build/linux-core/layouts.json")); assert set(d["layouts"])=={"en_US","ru","uk"}; print({k:v["id"] for k,v in d["layouts"].items()})'
