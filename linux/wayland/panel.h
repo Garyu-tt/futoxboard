@@ -25,6 +25,7 @@ public:
         if(role_) zwp_input_panel_surface_v1_destroy(role_);
         if(surface_) wl_surface_destroy(surface_);
     }
+    wl_surface *surface() const {return ready()?surface_:nullptr;}
     bool ready() const {return surface_ && role_;}
     // A buffer must remain valid until the compositor releases it.
     // Dimensions are surface-local, not buffer pixel dimensions.
