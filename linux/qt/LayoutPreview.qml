@@ -29,8 +29,12 @@ Window {
             if (!k || !selectKey(k) || localText !== k.text) return false
         }
         selectLocale("uk")
-        let all = current.rows.flatMap(r => r.keys)
-        let yi = all.find(k => k.text === "ї")
+        let yi = null
+        for (let row of current.rows) {
+            for (let key of row.keys) {
+                if (key.text === "ї") yi = key
+            }
+        }
         if (!yi || !selectKey(yi) || localText !== "ї") return false
         return !selectKey({enabled:false,text:"blocked"}) && localText === "ї"
     }
